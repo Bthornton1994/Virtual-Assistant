@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   deriveCiConclusion,
   fetchPublicPullRequestMetadata,
+  parsePublicPullRequestTarget,
   publicCheckRunsUrl,
   publicCommitStatusUrl,
   publicPullUrl,
@@ -237,6 +238,53 @@ describe("public PR reader", () => {
         checkRuns: [{ status: "completed", conclusion: "failure" }],
       }),
     ).toBe("failure");
+    expect(
+      deriveCiConclusion({
+        combinedState: "success",
+        checkRuns: [{ status: "completed", conclusion: "timed_out" }],
+      }),
+    ).toBe("failure");
+    expect(
+      deriveCiConclusion({
+        combinedState: "success",
+        checkRuns: [
+          { status: "completed", conclusion: "success" },
+          { status: "completed", conclusion: "skipped" },
+        ],
+      }),
+    ).toBe("success");
+    expect(deriveCiConclusion({ combinedState: "error", checkRuns: [] })).toBe("error");
+  });
+
+  it("refuses owner/repo slugs and pull numbers that are not a public GitHub target", () => {
+    expect(() => parsePublicPullRequestTarget({ owner: "../evil", repo: "Hello-World", pullNumber: 1 })).toThrow(
+      /public GitHub slugs/,
+    );
+    expect(() => parsePublicPullRequestTarget({ owner: "octocat", repo: "Hello World", pullNumber: 1 })).toThrow(
+      /public GitHub slugs/,
+    );
+    expect(() => parsePublicPullRequestTarget({ owner: "octocat", repo: "Hello-World", pullNumber: -1 })).toThrow(
+      /positive integer/,
+    );
+    expect(() => parsePublicPullRequestTarget({ owner: "octocat", repo: "Hello-World", pullNumber: 1.5 })).toThrow(
+      /positive integer/,
+    );
+  });
+
+  it("fails closed on a missing or incomplete public pull request", async () => {
+    await expect(
+      fetchPublicPullRequestMetadata({ owner: "octocat", repo: "Hello-World", pullNumber: 1 }, async () => ({
+        status: 404,
+        body: {},
+      })),
+    ).rejects.toThrow(/was not found/);
+
+    await expect(
+      fetchPublicPullRequestMetadata({ owner: "octocat", repo: "Hello-World", pullNumber: 1 }, async () => ({
+        status: 200,
+        body: { html_url: "https://github.com/octocat/Hello-World/pull/1", title: "Demo", state: "open", head: {}, base: {} },
+      })),
+    ).rejects.toThrow(/metadata was incomplete/);
   });
 
   it("reads number, SHAs, HTML URL, and CI through GET-only fetches", async () => {
