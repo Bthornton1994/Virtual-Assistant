@@ -6,11 +6,17 @@ type Filter = (row: Row) => boolean;
 export type FakeDb = {
   tables: Record<string, Row[]>;
   inserts: Array<{ table: string; rows: Row[] }>;
+  rpcs: Array<{ name: string; args: Record<string, unknown> }>;
+  /** When set, `rpc()` returns this error and records the call. */
+  rpcError: { message: string } | null;
+  /** Data returned by the next `rpc()` call when `rpcError` is null. */
+  rpcData: unknown;
   /** When set, a read of `table` selecting exactly `columns` returns an error instead of rows. */
   failReads: ((table: string, columns: string) => boolean) | null;
   /** When set, an update of `table` returns an error and changes nothing. */
   failUpdates: ((table: string) => boolean) | null;
   from(table: string): Builder;
+  rpc(name: string, args?: Record<string, unknown>): Promise<{ data: unknown; error: { message: string } | null }>;
 };
 
 class Builder implements PromiseLike<{ data: unknown; error: { message: string } | null }> {
@@ -70,9 +76,17 @@ export function createFakeDb(seed: Record<string, Row[]> = {}): FakeDb {
   const db: FakeDb = {
     tables: structuredClone(seed),
     inserts: [],
+    rpcs: [],
+    rpcError: null,
+    rpcData: null,
     failReads: null,
     failUpdates: null,
     from: (table: string) => new Builder(db, table),
+    rpc(name: string, args: Record<string, unknown> = {}) {
+      db.rpcs.push({ name, args });
+      if (db.rpcError) return Promise.resolve({ data: null, error: db.rpcError });
+      return Promise.resolve({ data: db.rpcData, error: null });
+    },
   };
   return db;
 }
