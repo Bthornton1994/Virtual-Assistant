@@ -32,7 +32,20 @@ class Builder implements PromiseLike<{ data: unknown; error: { message: string }
   upsert(v: Row | Row[]) { this.insert(v); this.op = "upsert"; return this; }
   update(p: Row) { this.op = "update"; this.patch = p; return this; }
   delete() { this.op = "delete"; return this; }
-  eq(c: string, v: unknown) { this.filters.push((r) => r[c] === v); return this; }
+  eq(c: string, v: unknown) {
+    const jsonText = /^([A-Za-z0-9_]+)->>([A-Za-z0-9_]+)$/.exec(c);
+    if (jsonText) {
+      const [, col, key] = jsonText;
+      this.filters.push((r) => {
+        const obj = r[col];
+        if (!obj || typeof obj !== "object" || Array.isArray(obj)) return false;
+        return String((obj as Row)[key] ?? "") === String(v);
+      });
+      return this;
+    }
+    this.filters.push((r) => r[c] === v);
+    return this;
+  }
   is(c: string, v: unknown) { this.filters.push((r) => (r[c] ?? null) === v); return this; }
   in(c: string, vs: unknown[]) { this.filters.push((r) => vs.includes(r[c])); return this; }
   order() { return this; }
